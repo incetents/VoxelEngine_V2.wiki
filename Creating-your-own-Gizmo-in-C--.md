@@ -1,0 +1,842 @@
+One of my favorite UI elements of middleware game engines, such as Unity and Unreal, is that their Gizmo system. This system helps create seamless control of an entity's transformation in designer-friendly method.
+I challenged myself to re-create the core components of their gizmos in my own C++ OpenGL graphics engine.
+
+In this wiki article, I'm going to break down how I managed to recreate all the parts of gizmo in detailed steps and how I implemented it into my own engine. For simplicity, I'm going to use abstract C++ code that loosely resembles the one I used to help clarify my instructions. Feel free to follow along or read at your own leisure.
+
+***
+
+Part 0. Setup:
+
+Before we go ahead and directly start implementing the gizmo, we're gonna want to make sure that we have some information about our entity that we're going to use.
+
+1. The world position of the gizmo.
+	*This doesn't have to be the exact position of the entity, just whever you want it to be displayed.
+
+2. The gizmo's forward, right, and up vectors.
+	*These can be extracted directly from a rotation matrix.
+	
+1. The gizmo's model matrix
+	*This will be its transformation created from both the position and the rotation matrix.
+
+
+```
+class Gizmo
+{
+public:
+	// Data
+	Matrix4x4 modelMatrix; 		// Final transform of the gizmo
+	Vector3 right; 				// its X axis
+	Vector3 up; 				// its Y axis
+	Vector3 forward; 			// its Z axis
+	Vector3 worldPosition; 		// Gizmo's position in world space
+	float size; 				// For scaling the entire gizmo
+};
+```
+
+Since modifying the transform/model matrix of entities with gizmos can be somewhat unprecise. It's usually good to store a copy of each entities transformation data when the user clicks the gizmo. You can also reduce the amount of data by only copying what is needed.
+This is also useful for giving a convenient way of cancelling the gizmo and returning all objects back to their original transformation.
+
+```
+class Gizmo
+{
+public:
+	// Data
+	// [...]
+	
+	// Backup Data
+	vector<Vector3> backupPositions;
+	vector<Vector3> backupScales;
+};
+```
+
+Additionally, there are two pivot modes that can be used to affect the Gizmo.
+1. Local Pivot: The gizmo can rotate along with the rotation matrix.
+2. World Pivot: The gizmo stays aligned to the world axis. You can replace the rotation matrix with an identity matrix here to simplify things a bit more.
+
+```
+enum class PivotMode
+{
+	LOCAL,
+	WORLD
+};
+class Gizmo
+{
+public:
+	// Data
+	// [...]
+	
+	// Backup Data
+	// [...]
+	
+	// Pivot mode
+	PivotMode m_pivot = PivotMode::LOCAL;
+};
+```
+
+Since you may want to allow users to select more than one entity, you may want to force the gizmo into the World Pivot when more than one entity is selected. This is because the gizmo can only copy the rotation matrix of one entity at a time.
+Alternatively, you can just use the rotation matrix of the first or last selected entity instead.
+
+As a final note, you'll probably want to have the gizmo's position be one of two options.
+1. Copy the world position of the first/last selected object.
+2. Average the world position of all selected objects.
+This one is simply based on preference.
+
+```
+{
+	static Gizmo _gizmo;
+	
+	// Always use world position of last selected entity
+	_gizmo.worldPosition = SelectedEntities[SelectedEntities.size() - 1].getWorldPosition(); 
+}
+```
+
+And here is how we should be populating our gizmo data
+```
+// Updating Data
+{
+	const Matrix3x3& rotationMatrix = SelectedEntities[SelectedEntities.size() - 1].getRotationMatrix();
+
+	_gizmo.right = rotationMatrix.getColumn(0);
+	_gizmo.up = rotationMatrix.getColumn(1);
+	_gizmo.forward = rotationMatrix.getColumn(2);
+
+	// Constructing a Matrix4x4 from a Matrix3x3 and a vector as its last column 
+	_gizmo.modelMatrix = Matrix4x4(RotationMatrix, gizmo.worldPosition);
+	
+	// Up to your discretion // Perhaps distance to camera?
+	_gizmo.size = ???
+}
+```
+
+Note: Make sure you also have access to this following data.
+> Input.mouseX -> horizontal mouse position from 0 to ScreenWidth
+> Input.mouseY -> horizontal mouse position from 0 to ScreenHeight [Might need to flipped]
+> Camera's ViewProjection Matrix and the inverse of the ViewProjection Matrix
+
+***
+
+Part 1. Appearance:
+
+During the rendering of the gizmo, you'll want to split it into 2 draw passes. The first pass is to display it normally to your screen, and the second pass will render their color ID into its own texture.
+
+You can generate a color ID quite easily by converting an unsigned integer into four unsigned characters, and then dividing each character by 255. Make sure each part of the gizmo that is selectable has its own seperate mesh so that you can assign each one a unique color ID.
+
+```
+void uint_to_uchars(uint32_t input, unsigned char& output1, unsigned char& output2, unsigned char& output3, unsigned char& output4)
+{
+	union Data
+	{
+		unsigned int _input;
+		unsigned char _outputs[4];
+	} data;
+	// Input
+	data._input = input;
+	// Output
+	output1 = data._outputs[0];
+	output2 = data._outputs[1];
+	output3 = data._outputs[2];
+	output4 = data._outputs[3];
+}
+
+Color4F uint_to_color4(uint32_t input)
+{
+	unsigned char cx, cy, cz, cw;
+	uint_to_uchars(input, cx, cy, cz, cw);
+	return Color4F(
+		(float)cx / 255.0f,
+		(float)cy / 255.0f,
+		(float)cz / 255.0f,
+		(float)cw / 255.0f
+	);
+}
+
+void RenderGizmoIDs()
+{
+	colorIDShader->enable();
+	
+	colorIDShader->setUniform4f("colorID", uint_to_color4(1));
+	GizmoMesh[0]->Draw();
+	
+	colorIDShader->setUniform4f("colorID", uint_to_color4(2));
+	GizmoMesh[1]->Draw();
+	
+	// etc..
+	
+	colorIDShader->disable();
+}
+```
+
+Once you have finished rendering all these objects into a texture. You can figure out which object the mouse is highlighting over by sampling the pixel that the mouse is hovering and reversing the math to create the color ID.
+
+```
+uint32_t uchars_to_uint(unsigned char* inputs)
+{
+	union Data
+	{
+		uint32_t _output;
+		unsigned char _inputs[4];
+	} data;
+	// Input
+	for (int i = 0; i < 4; i++)
+		data._inputs[i] = inputs[i];
+	// Output
+	return data._output;
+}
+
+uint32_t AcquireID()
+{
+	unsigned char* pixelData = colorIDTexture.readPixels(Input.mouseX, Input.mouseY);
+	return uchars_to_uint(pixelData);
+}
+
+void GizmoUpdate()
+{
+	uint32_t selectedGizmoPart = AcquireID();
+	if(selectedGizmoPart == 0)
+		// Nothing selected
+	else if(selectedGizmoPart == 1)
+		// Translation X-axis selected
+	else if(selectedGizmoPart == 2)
+		// Translation Y-axis selected
+	else if(selectedGizmoPart == 3)
+		// Translation Z-axis selected
+		
+	// etc...
+}
+```
+
+It's also important to have each mesh's origin be the center of the gizmo, this is to preserve the proper rotation/scaling the gizmo size. This also has the added benefit of allowing you render all the gizmo parts with the same model matrix.
+
+```
+void RenderGizmos()
+{
+	Myshader->enable();
+	Myshader->setUniformMatrix4(gizmo.modelMatrix);
+	
+	GizmoMesh[0]->Draw();
+	GizmoMesh[1]->Draw();
+	GizmoMesh[2]->Draw();
+	// etc...
+	
+	Myshader->disable();
+}
+```
+	
+***
+
+Part 2a. Translation Axis
+
+One thing to note when translating along the axis, is that you want the mouse direction to mimic the axis direction.
+Originally I assumed that this could be solved by projecting the axis in screenspace with the mouse and that the math would line up. While it did work, the results didn't align quite well with the mouse position since it didn't really take into account the projection.
+
+A much simpler solution is to cast a ray from the mouse into world space and then look at how that ray compares to the gizmos axis. We can solve this using a math formula that finds the shortest distance between both points. But first, let's get our data setup.
+
+```
+struct Ray
+{
+	Vector3 origin;
+	Vector3 direction;
+	float t; // distance before intersection
+};
+
+{
+	Ray CameraRay;
+	CameraRay.origin = CameraPosition;
+	CameraRay.direction = ???;
+	CameraRay.t = ???;
+	
+	Ray AxisRay;
+	AxisRay.origin = gizmo.worldPosition;
+	AxisRay.direction = gizmo.right; // gizmo.right for X-axis, gizmo.up for Y-axis, gizmo.forward for Z-axis
+	AxisRay.t = ???;
+}
+
+```
+
+First let's figure out the Camera Ray direction by projecting the mouse coordinates of our screen into world space
+
+```
+Vector3 GetCameraRayDirection()
+{
+	// End of ray
+	Vector4 RayEnd = CameraViewProjectionInverse * Vector4(Input.mouseX / ScreenWidth, Input.mouseY / ScreenHeight, 1, 1);
+	// CameraViewProjectionInverse = Matrix4x4(CameraProjection * CameraView).Inverse();
+	
+	// Divide all values by its W
+	EndPoint.w = 1.0f / EndPoint.w;
+	EndPoint.x *= EndPoint.w;
+	EndPoint.y *= EndPoint.w;
+	EndPoint.z *= EndPoint.w;
+	
+	// Create Direction from CamerasPosition to EndPoint
+	return (Vector3(EndPoint) - CameraWorldPosition).Normalize();
+}
+
+// [...]
+
+{
+	CameraRay.direction = GetCameraRayDirection();
+}
+
+```
+Reference Link: https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
+
+Now that we have all of our ray data setup, we can figure out the shortest distance between both of them using this formula.
+
+```
+float closest_distance_between_lines(Ray& l1, Ray& l2)
+{
+    const Vec3f dp = l2.origin - l1.origin;
+    const float v12 = dot(l1.direction, l1.direction);
+    const float v22 = dot(l2.direction, l2.direction);
+    const float v1v2 = dot(l1.direction, l2.direction);
+
+    const float det = v1v2 * v1v2 - v12 * v22;
+
+    if (std::abs(det) > FLT_MIN)
+    {
+        const float inv_det = 1.f / det;
+
+        const float dpv1 = dot(dp, l1.direction);
+        const float dpv2 = dot(dp, l2.direction);
+
+        l1.t = inv_det * (v22 * dpv1 - v1v2 * dpv2);
+        l2.t = inv_det * (v1v2 * dpv1 - v12 * dpv2);
+
+        return norm(dp + l2.direction * l2.t - l1.direction * l1.t);
+    }
+    else
+    {
+        const Vec3f a = cross(dp, l1.direction);
+        return std::sqrt(dot(a, a) / v12);
+    }
+}
+```
+Reference Link: https://nelari.us/post/gizmos/
+
+The closest distance between the two rays isn't of value unless you are trying to approximate grabbing a rendered line. In our case, we're rendering triangle primitives for selection, so this isn't really a problem.
+
+The value we really want is the Ray's distance [t value] from the axis ray. This will tell us how far the rays travelled before reaching the point where both lines are at their closest. We can use this t value in conjunction with our AxisRay to figure out where the hit point is.
+
+```
+{
+	closest_distance_between_lines(AxisRay, CameraRay);
+
+	Vector3 HitPoint = AxisRay.origin + AxisRay.direction * AxisRay.t;
+}
+
+```
+
+Now all that's left is to move every object based on how much the hit point has travelled from the initially click to the users drag click position.
+
+```
+float dragStart;
+
+// On Click
+{
+	closest_distance_between_lines(AxisRay, CameraRay);
+
+	dragStart = AxisRay.t;
+}
+// On Update
+{
+	closest_distance_between_lines(AxisRay, CameraRay);
+
+	float dragAmount = AxisRay.t - dragStart;
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		selectedEntities[i].setWorldPosition(gizmo.backupPositions[i] + AxisRay.direction * dragAmount);
+	}
+}
+```
+
+And with that, you are done the translation axis segment.
+
+As an additional note, if you're wondering why I'm using the term WorldPosition instead of Position, this is because I'm accounting for Parent/Child hierarchies that can affect the position of a given object. If an object has no parent, it can simply set its position normally. If it does have a parent, you can set its world position like so:
+
+```
+void Transform::setWorldPosition(const Vector3& newPosition)
+{
+	if(parent == nullptr)
+		m_position = newPosition;
+	else
+	{
+		// Reverse the transformations of the parents on the new position
+		m_position = parent->GetModelMatrix().Inverse() * newPosition;
+	}	
+}
+
+```
+
+***
+
+Part 2b. Translation Planes
+
+The plane part of the translation uses a different approach. Before with just the axis, we were only moving in 1 direction, now we are moving in 2 directions at once.
+
+A naive approach would be to simply apply two directions at the same time from the axis movement and call it a day.
+However, this method of approximation gives us wildly strange results that are not accurate to the mouse movement. It's very important that the gizmo behaves in a way where the user feels like they can accurately control the gizmo.
+
+The better solution, ray to plane intersection.
+Simple create a plane from the gizmo direction and then re-use the CameraRay from before.
+With this, you'll be able to figure out where the mouse hits the plane in worldspace.
+
+```
+struct Plane
+{
+	Vector3 m_normal;
+	float	m_distance;
+};
+
+struct RayHit
+{
+	Vector3 m_location;
+	float	m_distance;
+	bool	m_missed;
+};
+
+RayHit Intersection(const Ray& _ray, const Plane& _plane)
+{
+	RayHit		hit;
+	Vector3		plane_origin =	_plane.m_normal * _plane.m_distance;
+	float		denom =			_plane.m_normal.Dot(_ray.m_direction);
+	if (fabs(denom) > 1e-6)
+	{
+		hit.m_distance = _plane.m_normal.Dot(plane_origin - _ray.m_origin) / denom;
+		hit.m_location = _ray.m_origin + _ray.m_direction * hit.m_distance;
+		hit.m_missed = false;
+	}
+	else
+	{
+		hit.m_distance = 0.0f;
+		hit.m_location = Vector3::ZERO;
+		hit.m_missed = true;
+	}
+
+	return hit;
+}
+
+Vector3 HitPlaneLocation()
+{
+	// Create plane from axis direction
+	Plane p;
+	p.m_normal = AxisRay.direction;
+	p.m_distance = AxisRay.position.ProjectLength(AxisRay.direction);
+	
+	// Camera Ray hitting plane
+	Rayhit hit = Intersection(CameraRay, p);
+	
+	// Hit position
+	return hit.m_location;
+}
+
+```
+Reference Link: https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-plane-and-ray-disk-intersection
+
+Now all that's left is to check the difference between the HitPlaneLocation from the initial click and the dragging position of the mouse.
+
+```
+Vector3 planeHitStart;
+
+// On Click
+{
+	planeHitStart = HitPlaneLocation();
+	
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		gizmo.backupPositions[i] = selectedEntities[i].getworldposition();
+	}
+}
+// On Update
+{
+	Vector3 ChangeInPosition = (HitPlaneLocation() - planeHitStart);
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		selectedEntities[i].setWorldPosition(gizmo.backupPositions[i] + ChangeInPosition);
+	}
+}
+
+```
+	
+***
+	
+Part 2c. Center
+
+An additional part of the gizmo that I wanted to add based on the Unity gizmo, was dragging from the center node of the gizmo.
+It's not quite obvious at first, but the drag method involves moving the gizmo with a plane that is aiming directly at the camera.
+In order to achieve this effect, all we have to do is re-use the code from the Plane dragging method of your gizmo, and just set the plane normal to be the Camera's forward direction.
+
+```
+{
+	// Create plane from the gizmo facing towards the camera.
+	Plane p;
+	p.m_normal = Camera.forward;
+	p.m_distance = AxisRay.position.ProjectLength(Camera.forward);
+}
+```
+
+Note: depending on how your math is setup, the camera's forward can actually be facing in reverse [behind the camera]. Since we're only really interested in movement that occurs with the Camera's up/right vector, being backwards or not doesn't change anything here.
+
+***
+
+Part 3a. Scale Axis
+
+The scale component is going to use a similar setup to the translation axis component except with a few key changes. The first noticeable one is that only the tips of the gizmo will be moving as opposed to its entirety. And secondly, the drag amount will be act as a ratio of its existing values as opposed to just adding/removing scaling.
+
+First let's start by acquiring the drag amount from the translation component and storing all the entities local sizes as a backup.
+
+```
+float dragStart;
+
+// On Click
+{
+	closest_distance_between_lines(AxisRay, CameraRay);
+
+	dragStart = AxisRay.t;
+	
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		gizmo.backupScales[i] = selectedEntities[i].getScale();
+	}
+}
+// On Update
+{
+	closest_distance_between_lines(AxisRay, CameraRay);
+
+	float dragAmount = AxisRay.t - dragStart;
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		// Scale Object ???
+	}
+}
+```
+
+Now we need to scale all the selected entities by the drag amount.
+However, there's an important gotcha right here. Since the starting drag amount is zero, this would mean that all objects would scale by zero before we even move. We want the initial scaling amount to be One so that no scaling occurs.
+
+// On Update
+{
+	// [...]
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		if(XaxisSelected)
+			selectedEntities[i].setScaleX(gizmo.backupScales[i].x * (dragAmount + 1.0f));
+			
+		else if(YaxisSelected)
+			selectedEntities[i].setScaleY(gizmo.backupScales[i].y * (dragAmount + 1.0f));
+			
+		else if(ZaxisSelected)
+			selectedEntities[i].setScaleZ(gizmo.backupScales[i].z * (dragAmount + 1.0f));
+	}
+}
+```
+
+Currently since the gizmo's axis are always one unit away from its center, the distance you drag from one of its edges to its center will always be one unit long. However, if your gizmo gets scaled for whatever reason, this distance travelled will no longer be accurate. This can be easily fixed by dividing the drag amount by its size.
+```
+// [...]
+
+selectedEntities[i].setscaleX(gizmo.backupScales[i] * (dragAmount / gizmo.scale + 1.0f));
+
+// [...]
+```
+
+Even though the object doesn't move by scaling, if you are selecting multiple objects and a parent gets scaled too, the children will most likely end up moving too. This is an unwanted side effect and can easily be avoided by only updating the gizmo position on the users initial click. But since we still want it to move during the translation component, we'll also need a secondary check.
+
+```
+{
+	static Gizmo _gizmo;
+	
+	if(!Input.LeftMouseDown() && !_gizmo.IsTranslation()) 
+	{
+		// Always use world position of last selected entity
+		_gizmo.worldPosition = SelectedEntities[SelectedEntities.size() - 1].GetWorldPosition(); 
+	}
+}
+```
+
+Additionally, even though we don't want the gizmo itself to move, we still want the cubes to extrude in the direction that we're grabbing. This is quite tricky since all our current meshes for the gizmo use the same model matrix.
+The best solution I have found is to use a modified model matrix for any of the cubes when they are in use.
+Each new model matrix takes the gizmo's matrix and multiplies with a translation matrix based on how far the user is dragging in that direction.
+
+```
+{
+	Matrix4x4 XaxisModelMatrix = gizmo.modelMatrix * Matrix4x4::Translation(Vector3(dragAmount / gizmo.scale,0,0));
+	
+	Matrix4x4 YaxisModelMatrix = gizmo.modelMatrix * Matrix4x4::Translation(Vector3(0,dragAmount / gizmo.scale,0));
+	
+	Matrix4x4 ZaxisModelMatrix = gizmo.modelMatrix * Matrix4x4::Translation(Vector3(0,0,dragAmount / gizmo.scale));
+}
+```
+
+And now all that's left is to use the newly improved model matrices during the render call
+
+```
+{
+	Myshader->enable();
+	
+	// RENDER SCALE PIECES
+	
+	// Center Piece
+	Myshader->setUniformMatrix4(gizmo.modelMatrix);
+	GizmoMesh[0]->Draw();
+	
+	// Scale X-axis Piece
+	Myshader->setUniformMatrix4(XaxisModelMatrix);
+	GizmoMesh[1]->Draw();
+	
+	// Scale Y-axis Piece
+	Myshader->setUniformMatrix4(YaxisModelMatrix);
+	GizmoMesh[2]->Draw();
+	
+	// etc...
+	
+	Myshader->disable();
+}
+```
+
+***
+
+Part 3b. Scale All
+
+This component will be by far the easiest to implement.
+If you look at how the global scaling is done in Unity/Unreal, you'll notice that it grows bigger when you move up and right, and smaller when you move down and left. This requires only looking at the change in mouse position as the user is dragging.
+We can additionally normalize the mouse coordinates to the [-1,+1] range in order to add some ease to the scaling.
+
+```
+Vector2 MouseStart;
+
+// On Click
+{
+	// Read mouse position, mapped to [-1,+1] range.
+	MouseStart = Vector2(Input.mouseX / ScreenWidth, Input.mouseY / ScreenHeight);
+}
+// On Update
+{
+	Vector2 CurrentMouse = Vector2(Input.mouseX / ScreenWidth, Input.mouseY / ScreenHeight);
+	Vector2 MouseChange = CurrentMouse - MouseStart;
+	
+	float dragAmount = MouseChange.x + MouseChange.y + 1.0f; // +1.0f since the default scale needs start at one.
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		selectedEntities[i].setScale(gizmo.backupScales[i] * dragAmount);
+	}
+}
+```
+
+Feel free to find interesting ways to make the global scale more interesting. You could multiply the drag amount based on the average size of the entity, or perhaps based on how far the gizmo is away from the camera. The fine tuning is up to you. 
+
+***
+	
+Part 4. Rotation
+
+The rotation system will borrow from the translation plane dragging but with a twist. We're going to rotate or object around the given plane like a clock by check the angle between two vectors.
+Firstly let's copy our plane/ray intersection logic from earlier. We'll also forgo storing the rotation data and stick with modifying the final values. This is primarily because we don't need to be quite accurate while rotating unless we are doing it in snap increments; in which case our logic will be different anyways.
+
+
+```
+
+// On Click
+{
+	Vector3 planeHitStart = HitPlaneLocation();
+}
+// On Update
+{
+	Vector3 planeHitEnd = HitPlaneLocation();
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		// Rotate object ??? 
+	}
+}
+
+```
+
+Once we have selected our points for the object, we'll want to turn them into direction vectors by subtracting the center of the gizmo. This way we'll be able to tell the degrees of change as the user is rotating around the plane.
+
+```
+Vector3 Direction1;
+
+float GetAngleDegrees(const Vector3& v1, const Vector3& v2)
+{
+	return acosf(Dot(v1, v2) / (v1.Length() * v2.Length()));
+}
+
+// On Click
+{
+	Vector3 planeHitStart = HitPlaneLocation();
+	Direction1 = planeHitStart - gizmo.worldPosition;
+}
+// On Update
+{
+	Vector3 planeHitEnd = HitPlaneLocation();
+	Vector3 Direction2 = planeHitEnd - gizmo.worldPosition;
+
+	float degrees = GetAngleDegrees(Direction1, Direction2);
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		// Rotate object ??? 
+	}
+}
+
+```
+
+An important factor for the rotation is accounting for rotations larger than 180 degrees since it will only get the smaller angle from both vectors. The solution is to check the cross product; the cross product will create a vector that is either parallel or inverse of the plane from the two vectors. This swap occurs when the degree is larger than 180. All that's left is to use the dot product on the resulting cross product against the plane normal to see if swapped.
+
+```
+// [...]
+
+Vector3 targetAxis = gizmo.[right,up, or forward];
+
+float degrees = GetAngleDegrees(Direction1, Direction2);
+
+Vector3 c = Vector3::Cross(m_dragStart, m_dragEnd);
+float sign = c.Dot(targetAxis);
+if (sign > 0)
+	degrees = -degrees;
+
+// [...]
+
+```
+
+Now that we have the correct change in angle, how do we rotate our object? What we will want to do is use the axis and the angle to create a rotation matrix that we will apply to our existing rotation matrix of our entities. Normally I'd use Quaternions for simplicity, but since I've opted not to use them for the tutorial, it's only fair that I stick with matrices. The formula for creating a rotation matrix from an axis and an angle can be found on the official rotation matrix wikipedia article.
+https://en.wikipedia.org/wiki/Rotation_matrix#Rotation_matrix_from_axis_and_angle
+
+
+```
+// On Update
+{
+	// [...]
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		selectedEntities[i].rotateAroundAxis(targetAxis, degrees);
+	}
+}
+
+void Entity::rotateAroundAxis(const Vector3& axis, float degrees)
+{
+	m_rotationMatrix = Matrix4x4::MakeAngleAxisMatrix(axis, degrees) * m_rotationMatrix;
+	
+	// Flag Entity's model matrix that rotation has changed
+}
+
+```
+A quick note, this will only work if the entity is an orphan. If the entity's rotation matrix is being affected by a parent rotation model matrix, then the resulting rotation will end up being in a different direction. In order to circumvent the parents influence on our entity, we simply need to multiply the inverse of our parent's rotation matrix onto our current rotation matrix.
+
+```
+void Entity::rotateAroundAxis(const Vector3& axis, float degrees)
+{
+	m_rotationMatrix = Matrix4x4::MakeAngleAxisMatrix(axis, degrees) * m_rotationMatrix;
+	
+	if (m_parent != nullptr)
+	{
+		m_rotationMatrix = m_parent->GetRotationMatrix().Inverse() * m_rotationMatrix;
+	}
+	
+	// Flag Entity's model matrix that rotation has changed
+}
+
+```
+
+We also don't have to worry about the gizmo moving around thanks to the position be locked from Part 3a.
+
+***
+
+Part 6. Snapping
+
+As a final bonus segment, we can add some snapping to both of our translation and rotation components. These would allow for more precise modifications when using the gizmo.
+
+Adding a basic level of snapping is quite easy, we only need to apply the following formula to our translation logic.
+
+```
+// Formula
+result = round(result / snapAmount) * snapAmount
+```
+
+And for our code, we only need to apply this to drag amount to create affect the resulting direction.
+
+```
+// On Update
+{
+	// [...]
+	
+	float dragAmount = AxisRay.t - dragStart;
+
+	// Fix for snapping
+	if(gizmo.translateSnapping)
+		dragAmount = round(dragAmount / gizmo.SnapAmount) * gizmo.SnapAmount;
+
+	uint32_t count = selectedEntities.size();
+	for(uint32_t i = 0; i < count; i++)
+	{
+		selectedEntities[i].setWorldPosition(gizmo.backupPositions[i] + AxisRay.direction * dragAmount);
+	}
+}
+```
+
+However, this code only works with the axis directions of our translation component. The plane component does not play ball quite the same way with snapping. You're free to try it yourself, but expect underwhelming results.
+
+And for our final segment, the rotation snapping.
+This can be done quite easily with the same formula onto the rotation degrees. And if the resulting rotation is below the snapping amount, we ignore the rotation entirely.
+
+```
+// On Update
+{
+	// [...]
+	
+	float degrees = GetAngleDegrees(Direction1, Direction2);
+
+	Vector3 c = Vector3::Cross(m_dragStart, m_dragEnd);
+	float sign = c.Dot(targetAxis);
+	if (sign > 0)
+		degrees = -degrees;
+		
+	if(gizmo.rotateSnapping)
+	{
+		// Fix degrees to multiple of SnapAmount
+		if (fabs(degrees) > gizmo.rotatingSnapAmount)
+		{
+			degrees = round(degrees / gizmo.rotatingSnapAmount) * gizmo.rotatingSnapAmount;
+		}
+		// Don't rotate
+		else
+			break;
+	}
+	
+	// [...]
+}
+
+
+```
+
+***
+
+And with that, your custom gizmo is complete.
+
+Thank you for reading my tutorial/guide on creating gizmos for your own engine. I hope that you learned a thing or two here and are perhaps even inspired to write your own tutorial/guide.
+
+If you want to see a copy of my completed code for my gizmo in my own engine, You can find it right here.
+https://github.com/incetents/VoxelEngine_V2/blob/master/VoxelEngine_V2/engine/rendering/Gizmo.cpp
+
+Feel free to contact me at my email for any criticism/feedback about my wiki page:
+emmanuel.lajeunesse@gmail.com
+
+I hope you have a wonderful day :D
+
+***
