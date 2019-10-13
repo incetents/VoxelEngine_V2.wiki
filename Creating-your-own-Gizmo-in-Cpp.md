@@ -110,9 +110,9 @@ And here is how we should be populating our gizmo data
 ```
 
 Note: Make sure you also have access to this following data.
-> Input.mouseX -> horizontal mouse position from 0 to ScreenWidth
-> Input.mouseY -> horizontal mouse position from 0 to ScreenHeight [Might need to flipped]
-> Camera's ViewProjection Matrix and the inverse of the ViewProjection Matrix
+* Input.mouseX -> horizontal mouse position from 0 to ScreenWidth
+* Input.mouseY -> horizontal mouse position from 0 to ScreenHeight [Might need to flipped]
+* Camera's ViewProjection Matrix and the inverse of the ViewProjection Matrix
 
 ***
 
@@ -123,7 +123,9 @@ During the rendering of the gizmo, you'll want to split it into 2 draw passes. T
 You can generate a color ID quite easily by converting an unsigned integer into four unsigned characters, and then dividing each character by 255. Make sure each part of the gizmo that is selectable has its own seperate mesh so that you can assign each one a unique color ID.
 
 ```cpp
-void uint_to_uchars(uint32_t input, unsigned char& output1, unsigned char& output2, unsigned char& output3, unsigned char& output4)
+void uint_to_uchars(
+	uint32_t input,
+	unsigned char& output1, unsigned char& output2, unsigned char& output3, unsigned char& output4)
 {
 	union Data
 	{
@@ -819,10 +821,16 @@ This can be done quite easily with the same formula onto the rotation degrees. A
 
 And with that, your custom gizmo is complete.
 
-Thank you for reading my tutorial/guide on creating gizmos for your own engine. I hope that you learned a thing or two here and are perhaps even inspired to write your own tutorial/guide.
+Thank you for reading my tutorial/guide on creating gizmos for your own engine. I hope that you learned a thing or two from this guide.
 
 If you want to see a copy of my completed code for my gizmo in my own engine, You can find it right here.
 https://github.com/incetents/VoxelEngine_V2/blob/master/VoxelEngine_V2/engine/rendering/Gizmo.cpp
+
+Here is a list of all the resources in my article:
+https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
+https://nelari.us/post/gizmos/
+https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-plane-and-ray-disk-intersection
+
 
 Feel free to contact me at my email for any criticism/feedback about my wiki page:
 emmanuel.lajeunesse@gmail.com
