@@ -1,6 +1,10 @@
 One of my favorite UI elements of middleware game engines, such as Unity and Unreal, is that their Gizmo system. This system helps create seamless control of an entity's transformation in designer-friendly method.
 I challenged myself to re-create the core components of their gizmos in my own C++ OpenGL graphics engine.
 
+<p align="center">
+  <img width="720" height="480" src="http://www.fillmurray.com/460/300">
+</p>
+
 In this wiki article, I'm going to break down how I managed to recreate all the parts of gizmo in detailed steps and how I implemented it into my own engine. For simplicity, I'm going to use abstract C++ code that loosely resembles the one I used to help clarify my instructions. Feel free to follow along or read at your own leisure.
 
 ***
@@ -116,7 +120,7 @@ Note: Make sure you also have access to this following data.
 
 ***
 
-Part 1. Appearance:
+**Part 1. Appearance:**
 
 During the rendering of the gizmo, you'll want to split it into 2 draw passes. The first pass is to display it normally to your screen, and the second pass will render their color ID into its own texture.
 
@@ -227,7 +231,7 @@ void RenderGizmos()
 	
 ***
 
-Part 2a. Translation Axis
+**Part 2a. Translation Axis**
 
 One thing to note when translating along the axis, is that you want the mouse direction to mimic the axis direction.
 Originally I assumed that this could be solved by projecting the axis in screenspace with the mouse and that the math would line up. While it did work, the results didn't align quite well with the mouse position since it didn't really take into account the projection.
@@ -371,7 +375,7 @@ void Transform::setWorldPosition(const Vector3& newPosition)
 
 ***
 
-Part 2b. Translation Planes
+**Part 2b. Translation Planes**
 
 The plane part of the translation uses a different approach. Before with just the axis, we were only moving in 1 direction, now we are moving in 2 directions at once.
 
@@ -462,7 +466,7 @@ Vector3 planeHitStart;
 	
 ***
 	
-Part 2c. Center
+**Part 2c. Center**
 
 An additional part of the gizmo that I wanted to add based on the Unity gizmo, was dragging from the center node of the gizmo.
 It's not quite obvious at first, but the drag method involves moving the gizmo with a plane that is aiming directly at the camera.
@@ -481,7 +485,7 @@ Note: depending on how your math is setup, the camera's forward can actually be 
 
 ***
 
-Part 3a. Scale Axis
+**Part 3a. Scale Axis**
 
 The scale component is going to use a similar setup to the translation axis component except with a few key changes. The first noticeable one is that only the tips of the gizmo will be moving as opposed to its entirety. And secondly, the drag amount will be act as a ratio of its existing values as opposed to just adding/removing scaling.
 
@@ -605,7 +609,7 @@ And now all that's left is to use the newly improved model matrices during the r
 
 ***
 
-Part 3b. Scale All
+**Part 3b. Scale All**
 
 This component will be by far the easiest to implement.
 If you look at how the global scaling is done in Unity/Unreal, you'll notice that it grows bigger when you move up and right, and smaller when you move down and left. This requires only looking at the change in mouse position as the user is dragging.
@@ -638,7 +642,7 @@ Feel free to find interesting ways to make the global scale more interesting. Yo
 
 ***
 	
-Part 4. Rotation
+**Part 4. Rotation**
 
 The rotation system will borrow from the translation plane dragging but with a twist. We're going to rotate or object around the given plane like a clock by check the angle between two vectors.
 Firstly let's copy our plane/ray intersection logic from earlier. We'll also forgo storing the rotation data and stick with modifying the final values. This is primarily because we don't need to be quite accurate while rotating unless we are doing it in snap increments; in which case our logic will be different anyways.
@@ -752,7 +756,7 @@ We also don't have to worry about the gizmo moving around thanks to the position
 
 ***
 
-Part 6. Snapping
+**Part 5. Snapping**
 
 As a final bonus segment, we can add some snapping to both of our translation and rotation components. These would allow for more precise modifications when using the gizmo.
 
@@ -827,10 +831,10 @@ If you want to see a copy of my completed code for my gizmo in my own engine, Yo
 https://github.com/incetents/VoxelEngine_V2/blob/master/VoxelEngine_V2/engine/rendering/Gizmo.cpp
 
 Here is a list of all the resources in my article:
-https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
-https://nelari.us/post/gizmos/
-https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-plane-and-ray-disk-intersection
-
+* https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
+* https://nelari.us/post/gizmos/
+* https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-plane-and-ray-disk-intersection
+* https://en.wikipedia.org/wiki/Rotation_matrix#Rotation_matrix_from_axis_and_angle
 
 Feel free to contact me at my email for any criticism/feedback about my wiki page:
 emmanuel.lajeunesse@gmail.com
