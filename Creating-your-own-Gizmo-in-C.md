@@ -19,7 +19,7 @@ Before we go ahead and directly start implementing the gizmo, we're gonna want t
 	*This will be its transformation created from both the position and the rotation matrix.
 
 
-```
+```cpp
 class Gizmo
 {
 public:
