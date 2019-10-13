@@ -25,18 +25,18 @@ class Gizmo
 public:
 	// Data
 	Matrix4x4 modelMatrix; 		// Final transform of the gizmo
-	Vector3 right; 				// its X axis
-	Vector3 up; 				// its Y axis
-	Vector3 forward; 			// its Z axis
+	Vector3 right; 			// its X axis
+	Vector3 up; 			// its Y axis
+	Vector3 forward; 		// its Z axis
 	Vector3 worldPosition; 		// Gizmo's position in world space
-	float size; 				// For scaling the entire gizmo
+	float size; 			// For scaling the entire gizmo
 };
 ```
 
 Since modifying the transform/model matrix of entities with gizmos can be somewhat unprecise. It's usually good to store a copy of each entities transformation data when the user clicks the gizmo. You can also reduce the amount of data by only copying what is needed.
 This is also useful for giving a convenient way of cancelling the gizmo and returning all objects back to their original transformation.
 
-```
+```cpp
 class Gizmo
 {
 public:
@@ -53,7 +53,7 @@ Additionally, there are two pivot modes that can be used to affect the Gizmo.
 1. Local Pivot: The gizmo can rotate along with the rotation matrix.
 2. World Pivot: The gizmo stays aligned to the world axis. You can replace the rotation matrix with an identity matrix here to simplify things a bit more.
 
-```
+```cpp
 enum class PivotMode
 {
 	LOCAL,
@@ -81,7 +81,7 @@ As a final note, you'll probably want to have the gizmo's position be one of two
 2. Average the world position of all selected objects.
 This one is simply based on preference.
 
-```
+```cpp
 {
 	static Gizmo _gizmo;
 	
@@ -91,7 +91,8 @@ This one is simply based on preference.
 ```
 
 And here is how we should be populating our gizmo data
-```
+
+```cpp
 // Updating Data
 {
 	const Matrix3x3& rotationMatrix = SelectedEntities[SelectedEntities.size() - 1].getRotationMatrix();
@@ -121,7 +122,7 @@ During the rendering of the gizmo, you'll want to split it into 2 draw passes. T
 
 You can generate a color ID quite easily by converting an unsigned integer into four unsigned characters, and then dividing each character by 255. Make sure each part of the gizmo that is selectable has its own seperate mesh so that you can assign each one a unique color ID.
 
-```
+```cpp
 void uint_to_uchars(uint32_t input, unsigned char& output1, unsigned char& output2, unsigned char& output3, unsigned char& output4)
 {
 	union Data
@@ -168,7 +169,7 @@ void RenderGizmoIDs()
 
 Once you have finished rendering all these objects into a texture. You can figure out which object the mouse is highlighting over by sampling the pixel that the mouse is hovering and reversing the math to create the color ID.
 
-```
+```cpp
 uint32_t uchars_to_uint(unsigned char* inputs)
 {
 	union Data
@@ -207,7 +208,7 @@ void GizmoUpdate()
 
 It's also important to have each mesh's origin be the center of the gizmo, this is to preserve the proper rotation/scaling the gizmo size. This also has the added benefit of allowing you render all the gizmo parts with the same model matrix.
 
-```
+```cpp
 void RenderGizmos()
 {
 	Myshader->enable();
@@ -231,7 +232,7 @@ Originally I assumed that this could be solved by projecting the axis in screens
 
 A much simpler solution is to cast a ray from the mouse into world space and then look at how that ray compares to the gizmos axis. We can solve this using a math formula that finds the shortest distance between both points. But first, let's get our data setup.
 
-```
+```cpp
 struct Ray
 {
 	Vector3 origin;
@@ -250,12 +251,11 @@ struct Ray
 	AxisRay.direction = gizmo.right; // gizmo.right for X-axis, gizmo.up for Y-axis, gizmo.forward for Z-axis
 	AxisRay.t = ???;
 }
-
 ```
 
 First let's figure out the Camera Ray direction by projecting the mouse coordinates of our screen into world space
 
-```
+```cpp
 Vector3 GetCameraRayDirection()
 {
 	// End of ray
@@ -277,13 +277,12 @@ Vector3 GetCameraRayDirection()
 {
 	CameraRay.direction = GetCameraRayDirection();
 }
-
 ```
 Reference Link: https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
 
 Now that we have all of our ray data setup, we can figure out the shortest distance between both of them using this formula.
 
-```
+```cpp
 float closest_distance_between_lines(Ray& l1, Ray& l2)
 {
     const Vec3f dp = l2.origin - l1.origin;
@@ -318,18 +317,17 @@ The closest distance between the two rays isn't of value unless you are trying t
 
 The value we really want is the Ray's distance [t value] from the axis ray. This will tell us how far the rays travelled before reaching the point where both lines are at their closest. We can use this t value in conjunction with our AxisRay to figure out where the hit point is.
 
-```
+```cpp
 {
 	closest_distance_between_lines(AxisRay, CameraRay);
 
 	Vector3 HitPoint = AxisRay.origin + AxisRay.direction * AxisRay.t;
 }
-
 ```
 
 Now all that's left is to move every object based on how much the hit point has travelled from the initially click to the users drag click position.
 
-```
+```cpp
 float dragStart;
 
 // On Click
@@ -356,7 +354,7 @@ And with that, you are done the translation axis segment.
 
 As an additional note, if you're wondering why I'm using the term WorldPosition instead of Position, this is because I'm accounting for Parent/Child hierarchies that can affect the position of a given object. If an object has no parent, it can simply set its position normally. If it does have a parent, you can set its world position like so:
 
-```
+```cpp
 void Transform::setWorldPosition(const Vector3& newPosition)
 {
 	if(parent == nullptr)
@@ -367,7 +365,6 @@ void Transform::setWorldPosition(const Vector3& newPosition)
 		m_position = parent->GetModelMatrix().Inverse() * newPosition;
 	}	
 }
-
 ```
 
 ***
@@ -383,7 +380,7 @@ The better solution, ray to plane intersection.
 Simple create a plane from the gizmo direction and then re-use the CameraRay from before.
 With this, you'll be able to figure out where the mouse hits the plane in worldspace.
 
-```
+```cpp
 struct Plane
 {
 	Vector3 m_normal;
@@ -431,13 +428,12 @@ Vector3 HitPlaneLocation()
 	// Hit position
 	return hit.m_location;
 }
-
 ```
 Reference Link: https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-plane-and-ray-disk-intersection
 
 Now all that's left is to check the difference between the HitPlaneLocation from the initial click and the dragging position of the mouse.
 
-```
+```cpp
 Vector3 planeHitStart;
 
 // On Click
@@ -460,7 +456,6 @@ Vector3 planeHitStart;
 		selectedEntities[i].setWorldPosition(gizmo.backupPositions[i] + ChangeInPosition);
 	}
 }
-
 ```
 	
 ***
@@ -471,7 +466,7 @@ An additional part of the gizmo that I wanted to add based on the Unity gizmo, w
 It's not quite obvious at first, but the drag method involves moving the gizmo with a plane that is aiming directly at the camera.
 In order to achieve this effect, all we have to do is re-use the code from the Plane dragging method of your gizmo, and just set the plane normal to be the Camera's forward direction.
 
-```
+```cpp
 {
 	// Create plane from the gizmo facing towards the camera.
 	Plane p;
@@ -490,7 +485,7 @@ The scale component is going to use a similar setup to the translation axis comp
 
 First let's start by acquiring the drag amount from the translation component and storing all the entities local sizes as a backup.
 
-```
+```cpp
 float dragStart;
 
 // On Click
@@ -522,6 +517,7 @@ float dragStart;
 Now we need to scale all the selected entities by the drag amount.
 However, there's an important gotcha right here. Since the starting drag amount is zero, this would mean that all objects would scale by zero before we even move. We want the initial scaling amount to be One so that no scaling occurs.
 
+```cpp
 // On Update
 {
 	// [...]
@@ -542,7 +538,8 @@ However, there's an important gotcha right here. Since the starting drag amount 
 ```
 
 Currently since the gizmo's axis are always one unit away from its center, the distance you drag from one of its edges to its center will always be one unit long. However, if your gizmo gets scaled for whatever reason, this distance travelled will no longer be accurate. This can be easily fixed by dividing the drag amount by its size.
-```
+
+```cpp
 // [...]
 
 selectedEntities[i].setscaleX(gizmo.backupScales[i] * (dragAmount / gizmo.scale + 1.0f));
@@ -552,7 +549,7 @@ selectedEntities[i].setscaleX(gizmo.backupScales[i] * (dragAmount / gizmo.scale 
 
 Even though the object doesn't move by scaling, if you are selecting multiple objects and a parent gets scaled too, the children will most likely end up moving too. This is an unwanted side effect and can easily be avoided by only updating the gizmo position on the users initial click. But since we still want it to move during the translation component, we'll also need a secondary check.
 
-```
+```cpp
 {
 	static Gizmo _gizmo;
 	
@@ -568,7 +565,7 @@ Additionally, even though we don't want the gizmo itself to move, we still want 
 The best solution I have found is to use a modified model matrix for any of the cubes when they are in use.
 Each new model matrix takes the gizmo's matrix and multiplies with a translation matrix based on how far the user is dragging in that direction.
 
-```
+```cpp
 {
 	Matrix4x4 XaxisModelMatrix = gizmo.modelMatrix * Matrix4x4::Translation(Vector3(dragAmount / gizmo.scale,0,0));
 	
@@ -580,7 +577,7 @@ Each new model matrix takes the gizmo's matrix and multiplies with a translation
 
 And now all that's left is to use the newly improved model matrices during the render call
 
-```
+```cpp
 {
 	Myshader->enable();
 	
@@ -612,7 +609,7 @@ This component will be by far the easiest to implement.
 If you look at how the global scaling is done in Unity/Unreal, you'll notice that it grows bigger when you move up and right, and smaller when you move down and left. This requires only looking at the change in mouse position as the user is dragging.
 We can additionally normalize the mouse coordinates to the [-1,+1] range in order to add some ease to the scaling.
 
-```
+```cpp
 Vector2 MouseStart;
 
 // On Click
@@ -645,8 +642,7 @@ The rotation system will borrow from the translation plane dragging but with a t
 Firstly let's copy our plane/ray intersection logic from earlier. We'll also forgo storing the rotation data and stick with modifying the final values. This is primarily because we don't need to be quite accurate while rotating unless we are doing it in snap increments; in which case our logic will be different anyways.
 
 
-```
-
+```cpp
 // On Click
 {
 	Vector3 planeHitStart = HitPlaneLocation();
@@ -661,12 +657,11 @@ Firstly let's copy our plane/ray intersection logic from earlier. We'll also for
 		// Rotate object ??? 
 	}
 }
-
 ```
 
 Once we have selected our points for the object, we'll want to turn them into direction vectors by subtracting the center of the gizmo. This way we'll be able to tell the degrees of change as the user is rotating around the plane.
 
-```
+```cpp
 Vector3 Direction1;
 
 float GetAngleDegrees(const Vector3& v1, const Vector3& v2)
@@ -692,12 +687,11 @@ float GetAngleDegrees(const Vector3& v1, const Vector3& v2)
 		// Rotate object ??? 
 	}
 }
-
 ```
 
 An important factor for the rotation is accounting for rotations larger than 180 degrees since it will only get the smaller angle from both vectors. The solution is to check the cross product; the cross product will create a vector that is either parallel or inverse of the plane from the two vectors. This swap occurs when the degree is larger than 180. All that's left is to use the dot product on the resulting cross product against the plane normal to see if swapped.
 
-```
+```cpp
 // [...]
 
 Vector3 targetAxis = gizmo.[right,up, or forward];
@@ -710,14 +704,13 @@ if (sign > 0)
 	degrees = -degrees;
 
 // [...]
-
 ```
 
 Now that we have the correct change in angle, how do we rotate our object? What we will want to do is use the axis and the angle to create a rotation matrix that we will apply to our existing rotation matrix of our entities. Normally I'd use Quaternions for simplicity, but since I've opted not to use them for the tutorial, it's only fair that I stick with matrices. The formula for creating a rotation matrix from an axis and an angle can be found on the official rotation matrix wikipedia article.
 https://en.wikipedia.org/wiki/Rotation_matrix#Rotation_matrix_from_axis_and_angle
 
 
-```
+```cpp
 // On Update
 {
 	// [...]
@@ -735,11 +728,11 @@ void Entity::rotateAroundAxis(const Vector3& axis, float degrees)
 	
 	// Flag Entity's model matrix that rotation has changed
 }
-
 ```
+
 A quick note, this will only work if the entity is an orphan. If the entity's rotation matrix is being affected by a parent rotation model matrix, then the resulting rotation will end up being in a different direction. In order to circumvent the parents influence on our entity, we simply need to multiply the inverse of our parent's rotation matrix onto our current rotation matrix.
 
-```
+```cpp
 void Entity::rotateAroundAxis(const Vector3& axis, float degrees)
 {
 	m_rotationMatrix = Matrix4x4::MakeAngleAxisMatrix(axis, degrees) * m_rotationMatrix;
@@ -751,7 +744,6 @@ void Entity::rotateAroundAxis(const Vector3& axis, float degrees)
 	
 	// Flag Entity's model matrix that rotation has changed
 }
-
 ```
 
 We also don't have to worry about the gizmo moving around thanks to the position be locked from Part 3a.
@@ -764,14 +756,14 @@ As a final bonus segment, we can add some snapping to both of our translation an
 
 Adding a basic level of snapping is quite easy, we only need to apply the following formula to our translation logic.
 
-```
+```cpp
 // Formula
 result = round(result / snapAmount) * snapAmount
 ```
 
 And for our code, we only need to apply this to drag amount to create affect the resulting direction.
 
-```
+```cpp
 // On Update
 {
 	// [...]
@@ -795,7 +787,7 @@ However, this code only works with the axis directions of our translation compon
 And for our final segment, the rotation snapping.
 This can be done quite easily with the same formula onto the rotation degrees. And if the resulting rotation is below the snapping amount, we ignore the rotation entirely.
 
-```
+```cpp
 // On Update
 {
 	// [...]
@@ -821,8 +813,6 @@ This can be done quite easily with the same formula onto the rotation degrees. A
 	
 	// [...]
 }
-
-
 ```
 
 ***
