@@ -5,22 +5,21 @@ I challenged myself to re-create the core components of their gizmos in my own C
   <img width="720" height="480" src="http://www.fillmurray.com/460/300">
 </p>
 
+![](https://gph.is/SkI3MM)
+
 In this wiki article, I'm going to break down how I managed to recreate all the parts of gizmo in detailed steps and how I implemented it into my own engine. For simplicity, I'm going to use abstract C++ code that loosely resembles the one I used to help clarify my instructions. Feel free to follow along or read at your own leisure.
 
 ***
 
-Part 0. Setup:
+**Part 0. Setup:**
 
 Before we go ahead and directly start implementing the gizmo, we're gonna want to make sure that we have some information about our entity that we're going to use.
 
-1. The world position of the gizmo.
-	*This doesn't have to be the exact position of the entity, just whever you want it to be displayed.
+1. The world position of the gizmo. _This doesn't have to be the exact position of the entity, just whever you want it to be displayed._
 
-2. The gizmo's forward, right, and up vectors.
-	*These can be extracted directly from a rotation matrix.
+2. The gizmo's forward, right, and up vectors. _These can be extracted directly from a rotation matrix._
 	
-1. The gizmo's model matrix
-	*This will be its transformation created from both the position and the rotation matrix.
+1. The gizmo's model matrix. _This will be its transformation created from both the position and the rotation matrix._
 
 
 ```cpp
