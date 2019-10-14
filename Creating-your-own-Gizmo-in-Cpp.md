@@ -10,7 +10,7 @@ In this wiki article, I'm going to break down how I managed to recreate all the 
 Note: _I'm going to assume that you have at least a base understanding of how Vectors, Matrices, Render Passes, and Textures work in Graphics Engines. Or else this guide would become quite lengthy._
 ***
 
-Part 0. Setup:
+**Part 0. Setup:**
 
 Before we go ahead and directly start implementing the gizmo, we're gonna want to make sure that we have some information about our entity that we're going to use.
 
