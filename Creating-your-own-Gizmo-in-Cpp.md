@@ -1,17 +1,17 @@
 One of my favorite UI elements of middleware game engines, such as Unity and Unreal, is that their Gizmo system. This system helps create seamless control of an entity's transformation in designer-friendly method.
 I challenged myself to re-create the core components of their gizmos in my own C++ OpenGL graphics engine.
 
+// Image showcasing all gizmo components
 <p align="center">
   <img width="720" height="480" src="http://www.fillmurray.com/460/300">
 </p>
 
-![](https://gph.is/SkI3MM)
-
 In this wiki article, I'm going to break down how I managed to recreate all the parts of gizmo in detailed steps and how I implemented it into my own engine. For simplicity, I'm going to use abstract C++ code that loosely resembles the one I used to help clarify my instructions. Feel free to follow along or read at your own leisure.
 
+Note: _I'm going to assume that you have at least a base understanding of how Vectors, Matrices, Render Passes, and Textures work in Graphics Engines. Or else this guide would become quite lengthy._
 ***
 
-**Part 0. Setup:**
+Part 0. Setup:
 
 Before we go ahead and directly start implementing the gizmo, we're gonna want to make sure that we have some information about our entity that we're going to use.
 
@@ -19,7 +19,7 @@ Before we go ahead and directly start implementing the gizmo, we're gonna want t
 
 2. The gizmo's forward, right, and up vectors. _These can be extracted directly from a rotation matrix._
 	
-1. The gizmo's model matrix. _This will be its transformation created from both the position and the rotation matrix._
+1. The gizmo's model matrix. _This will be its final transformation when being displaying._
 
 
 ```cpp
@@ -36,8 +36,8 @@ public:
 };
 ```
 
-Since modifying the transform/model matrix of entities with gizmos can be somewhat unprecise. It's usually good to store a copy of each entities transformation data when the user clicks the gizmo. You can also reduce the amount of data by only copying what is needed.
-This is also useful for giving a convenient way of cancelling the gizmo and returning all objects back to their original transformation.
+Since modifying the transform/model matrix of entities with a gizmo can be somewhat unprecise; It's usually good to store a copy of each entity's transformation data when the user clicks the gizmo. You can also limit the copying to only the bare necessities, e.g. The translation component only needs the world positions.
+This is also useful for giving a convenient way of cancelling the gizmo and returning all entities back to their original transformation state.
 
 ```cpp
 class Gizmo
@@ -80,8 +80,8 @@ Since you may want to allow users to select more than one entity, you may want t
 Alternatively, you can just use the rotation matrix of the first or last selected entity instead.
 
 As a final note, you'll probably want to have the gizmo's position be one of two options.
-1. Copy the world position of the first/last selected object.
-2. Average the world position of all selected objects.
+1. Copy the world position of the first/last selected entity.
+2. Average the world position of all selected entity.
 This one is simply based on preference.
 
 ```cpp
@@ -98,6 +98,7 @@ And here is how we should be populating our gizmo data
 ```cpp
 // Updating Data
 {
+	// Rotation matrix of last selected entity
 	const Matrix3x3& rotationMatrix = SelectedEntities[SelectedEntities.size() - 1].getRotationMatrix();
 
 	_gizmo.right = rotationMatrix.getColumn(0);
@@ -122,6 +123,11 @@ Note: Make sure you also have access to this following data.
 **Part 1. Appearance:**
 
 During the rendering of the gizmo, you'll want to split it into 2 draw passes. The first pass is to display it normally to your screen, and the second pass will render their color ID into its own texture.
+
+// Image comparing gizmo against a color ID version
+<p align="center">
+  <img width="720" height="480" src="http://www.fillmurray.com/460/300">
+</p>
 
 You can generate a color ID quite easily by converting an unsigned integer into four unsigned characters, and then dividing each character by 255. Make sure each part of the gizmo that is selectable has its own seperate mesh so that you can assign each one a unique color ID.
 
@@ -158,21 +164,34 @@ Color4F uint_to_color4(uint32_t input)
 
 void RenderGizmoIDs()
 {
-	colorIDShader->enable();
+	colorIDFBO->bind(); // An FBO for rendering to the colorIDTexture
 	
-	colorIDShader->setUniform4f("colorID", uint_to_color4(1));
+	colorIDShader->enable();
+	colorIDShader->setUniformMatrix4("modelMatrix", gizmo.modelMatrix);
+	
+	// X-axis Mesh
+	colorIDShader->setUniform4f("colorID", uint_to_color4(1)); // ID = 1
 	GizmoMesh[0]->Draw();
 	
-	colorIDShader->setUniform4f("colorID", uint_to_color4(2));
+	// Y-axis Mesh
+	colorIDShader->setUniform4f("colorID", uint_to_color4(2)); // ID = 2
 	GizmoMesh[1]->Draw();
 	
 	// etc..
 	
 	colorIDShader->disable();
+	
+	colorIDFBO->unbind(); // Unbind the fbo
 }
 ```
+_For all intents and purposes, Color4F is effectively the same as a Vector4 with 4 floats._
 
-Once you have finished rendering all these objects into a texture. You can figure out which object the mouse is highlighting over by sampling the pixel that the mouse is hovering and reversing the math to create the color ID.
+You'll note I started the ID's at 1 instead of 0. This is because 0 should count as clicking outside of the gizmo. That way we have an easy way to test if the gizmo has been unselected.
+
+Once you have finished rendering all the meshes into a texture. You can figure out which entity the mouse is highlighting by:
+1. Sample the pixel at the mouse location on the ColorID texture.
+2. Convert the pixel colors back into an unsigned int.
+3. Interpreting the unsigned int as an ID and figure out which mesh was selected.
 
 ```cpp
 uint32_t uchars_to_uint(unsigned char* inputs)
@@ -191,7 +210,10 @@ uint32_t uchars_to_uint(unsigned char* inputs)
 
 uint32_t AcquireID()
 {
+	// Read pixels from texture that the colorID pass has rendered to.
 	unsigned char* pixelData = colorIDTexture.readPixels(Input.mouseX, Input.mouseY);
+	
+	// Convert pixel RGBA back to an unsigned int.
 	return uchars_to_uint(pixelData);
 }
 
@@ -211,13 +233,13 @@ void GizmoUpdate()
 }
 ```
 
-It's also important to have each mesh's origin be the center of the gizmo, this is to preserve the proper rotation/scaling the gizmo size. This also has the added benefit of allowing you render all the gizmo parts with the same model matrix.
+It's also important to have each mesh's origin be the center of the gizmo, this is to guarantee consistency when rotating/scaling the gizmo. This also has the added benefit of allowing you to render all the gizmo parts with the same model matrix.
 
 ```cpp
-void RenderGizmos()
+void RenderGizmo()
 {
 	Myshader->enable();
-	Myshader->setUniformMatrix4(gizmo.modelMatrix);
+	Myshader->setUniformMatrix4("modelMatrix", gizmo.modelMatrix);
 	
 	GizmoMesh[0]->Draw();
 	GizmoMesh[1]->Draw();
@@ -232,10 +254,22 @@ void RenderGizmos()
 
 **Part 2a. Translation Axis**
 
-One thing to note when translating along the axis, is that you want the mouse direction to mimic the axis direction.
-Originally I assumed that this could be solved by projecting the axis in screenspace with the mouse and that the math would line up. While it did work, the results didn't align quite well with the mouse position since it didn't really take into account the projection.
+// Gif showcasing translation component
+<p align="center">
+  <img width="720" height="480" src="http://www.fillmurray.com/460/300">
+</p>
 
-A much simpler solution is to cast a ray from the mouse into world space and then look at how that ray compares to the gizmos axis. We can solve this using a math formula that finds the shortest distance between both points. But first, let's get our data setup.
+To create the illusion of the user dragging the gizmo, you'll want to move all selected entities in the same direction that axis is aiming.
+A naive solution I attempted was to convert the axis into screenspace and approximate the movement from there. While you could do something like that, the lack of accuracy might make the gizmo and mouse movement unalign, which is not what we want.
+
+A much better solution is to cast a ray from the mouse into world space and then look at how that ray compares to the selected gizmos axis. Using this method with some math formulas, we can accurately find out the exact position in world space that the user has selected.
+
+// Image showing camera ray to axis ray intersection
+<p align="center">
+  <img width="720" height="480" src="http://www.fillmurray.com/460/300">
+</p>
+
+Firstly, let's setup all our relevant data.
 
 ```cpp
 struct Ray
@@ -245,6 +279,7 @@ struct Ray
 	float t; // distance before intersection
 };
 
+// Intersection Logic Setup
 {
 	Ray CameraRay;
 	CameraRay.origin = CameraPosition;
@@ -258,14 +293,16 @@ struct Ray
 }
 ```
 
-First let's figure out the Camera Ray direction by projecting the mouse coordinates of our screen into world space
+We can figure out the Camera Ray direction by projecting the mouse coordinates of our screen into world space
 
 ```cpp
 Vector3 GetCameraRayDirection()
 {
+	// View Projection Inverse
+	Matrix4x4 CameraViewProjectionInverse = Matrix4x4(CameraProjection * CameraView).Inverse();
+
 	// End of ray
 	Vector4 RayEnd = CameraViewProjectionInverse * Vector4(Input.mouseX / ScreenWidth, Input.mouseY / ScreenHeight, 1, 1);
-	// CameraViewProjectionInverse = Matrix4x4(CameraProjection * CameraView).Inverse();
 	
 	// Divide all values by its W
 	EndPoint.w = 1.0f / EndPoint.w;
@@ -285,7 +322,7 @@ Vector3 GetCameraRayDirection()
 ```
 Reference Link: https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
 
-Now that we have all of our ray data setup, we can figure out the shortest distance between both of them using this formula.
+Now that we have all of our ray data setup, we can figure out the shortest distance between the camera ray and the axis direction using this formula.
 
 ```cpp
 float closest_distance_between_lines(Ray& l1, Ray& l2)
@@ -318,9 +355,9 @@ float closest_distance_between_lines(Ray& l1, Ray& l2)
 ```
 Reference Link: https://nelari.us/post/gizmos/
 
-The closest distance between the two rays isn't of value unless you are trying to approximate grabbing a rendered line. In our case, we're rendering triangle primitives for selection, so this isn't really a problem.
+The closest distance between the two rays isn't really important unless you are trying to grab a rendered line. In our case, we're rendering triangle meshes for our selection with the colorID, so we don't have to worry about that.
 
-The value we really want is the Ray's distance [t value] from the axis ray. This will tell us how far the rays travelled before reaching the point where both lines are at their closest. We can use this t value in conjunction with our AxisRay to figure out where the hit point is.
+The value we really want is the Ray's distance [t value] from the intersection. This will tell us how far the rays travelled before reaching the point where both lines intersected or are at their closest. We can use this t value in conjunction with our gizmo position and Axis direction to figure out where the hit point is.
 
 ```cpp
 {
@@ -330,7 +367,12 @@ The value we really want is the Ray's distance [t value] from the axis ray. This
 }
 ```
 
-Now all that's left is to move every object based on how much the hit point has travelled from the initially click to the users drag click position.
+Now all that's left is to move every entity based on how much the hit point changes from the initial click to the mouse dragged position.
+
+// Image showing translation change
+<p align="center">
+  <img width="720" height="480" src="http://www.fillmurray.com/460/300">
+</p>
 
 ```cpp
 float dragStart;
@@ -357,7 +399,7 @@ float dragStart;
 
 And with that, you are done the translation axis segment.
 
-As an additional note, if you're wondering why I'm using the term WorldPosition instead of Position, this is because I'm accounting for Parent/Child hierarchies that can affect the position of a given object. If an object has no parent, it can simply set its position normally. If it does have a parent, you can set its world position like so:
+As an additional note, if you're wondering why I'm using the term WorldPosition instead of Position, this is because I'm accounting for Parent/Child hierarchies that can affect the position of a given entity. If an entity has no parent, it can simply set its position normally. If it does have a parent, you have to offset the new position by the inverse of its parents model matrix to get the correct value.
 
 ```cpp
 void Transform::setWorldPosition(const Vector3& newPosition)
@@ -371,6 +413,11 @@ void Transform::setWorldPosition(const Vector3& newPosition)
 	}	
 }
 ```
+
+// Image showing parent/child translation change
+<p align="center">
+  <img width="720" height="480" src="http://www.fillmurray.com/460/300">
+</p>
 
 ***
 
@@ -514,13 +561,13 @@ float dragStart;
 	uint32_t count = selectedEntities.size();
 	for(uint32_t i = 0; i < count; i++)
 	{
-		// Scale Object ???
+		// Scale Entity ???
 	}
 }
 ```
 
 Now we need to scale all the selected entities by the drag amount.
-However, there's an important gotcha right here. Since the starting drag amount is zero, this would mean that all objects would scale by zero before we even move. We want the initial scaling amount to be One so that no scaling occurs.
+However, there's an important gotcha right here. Since the starting drag amount is zero, this would mean that all entities would scale by zero before we even move. We want the initial scaling amount to be One so that no scaling occurs.
 
 ```cpp
 // On Update
@@ -552,7 +599,7 @@ selectedEntities[i].setscaleX(gizmo.backupScales[i] * (dragAmount / gizmo.scale 
 // [...]
 ```
 
-Even though the object doesn't move by scaling, if you are selecting multiple objects and a parent gets scaled too, the children will most likely end up moving too. This is an unwanted side effect and can easily be avoided by only updating the gizmo position on the users initial click. But since we still want it to move during the translation component, we'll also need a secondary check.
+Even though the entity doesn't move by scaling, if you are selecting multiple entities and a parent gets scaled too, the children will most likely end up moving too. This is an unwanted side effect and can easily be avoided by only updating the gizmo position on the users initial click. But since we still want it to move during the translation component, we'll also need a secondary check.
 
 ```cpp
 {
@@ -643,7 +690,7 @@ Feel free to find interesting ways to make the global scale more interesting. Yo
 	
 **Part 4. Rotation**
 
-The rotation system will borrow from the translation plane dragging but with a twist. We're going to rotate or object around the given plane like a clock by check the angle between two vectors.
+The rotation system will borrow from the translation plane dragging but with a twist. We're going to rotate our entity around the given plane like a clock by checking the angle between two vectors.
 Firstly let's copy our plane/ray intersection logic from earlier. We'll also forgo storing the rotation data and stick with modifying the final values. This is primarily because we don't need to be quite accurate while rotating unless we are doing it in snap increments; in which case our logic will be different anyways.
 
 
@@ -659,12 +706,12 @@ Firstly let's copy our plane/ray intersection logic from earlier. We'll also for
 	uint32_t count = selectedEntities.size();
 	for(uint32_t i = 0; i < count; i++)
 	{
-		// Rotate object ??? 
+		// Rotate Entity ??? 
 	}
 }
 ```
 
-Once we have selected our points for the object, we'll want to turn them into direction vectors by subtracting the center of the gizmo. This way we'll be able to tell the degrees of change as the user is rotating around the plane.
+Once we have selected our points for the entity, we'll want to turn them into direction vectors by subtracting the center of the gizmo. This way we'll be able to tell the degrees of change as the user is rotating around the plane.
 
 ```cpp
 Vector3 Direction1;
@@ -689,7 +736,7 @@ float GetAngleDegrees(const Vector3& v1, const Vector3& v2)
 	uint32_t count = selectedEntities.size();
 	for(uint32_t i = 0; i < count; i++)
 	{
-		// Rotate object ??? 
+		// Rotate Entity ??? 
 	}
 }
 ```
@@ -711,7 +758,7 @@ if (sign > 0)
 // [...]
 ```
 
-Now that we have the correct change in angle, how do we rotate our object? What we will want to do is use the axis and the angle to create a rotation matrix that we will apply to our existing rotation matrix of our entities. Normally I'd use Quaternions for simplicity, but since I've opted not to use them for the tutorial, it's only fair that I stick with matrices. The formula for creating a rotation matrix from an axis and an angle can be found on the official rotation matrix wikipedia article.
+Now that we have the correct change in angle, how do we rotate our entity? What we will want to do is use the axis and the angle to create a rotation matrix that we will apply to our existing rotation matrix of our entities. Normally I'd use Quaternions for simplicity, but since I've opted not to use them for the tutorial, it's only fair that I stick with matrices. The formula for creating a rotation matrix from an axis and an angle can be found on the official rotation matrix wikipedia article.
 https://en.wikipedia.org/wiki/Rotation_matrix#Rotation_matrix_from_axis_and_angle
 
 
