@@ -186,7 +186,7 @@ void RenderGizmoIDs()
 	colorIDFBO->unbind(); // Unbind the fbo
 }
 ```
-_For all intents and purposes, Color4F is effectively the same as a Vector4 with 4 floats._
+_For all intents and purposes, Color4F is effectively the same as a Vector4._
 
 You'll note I started the ID's at 1 instead of 0. This is because 0 should count as clicking outside of the gizmo. That way we have an easy way to test if the gizmo has been unselected.
 
