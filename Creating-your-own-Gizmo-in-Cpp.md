@@ -157,10 +157,10 @@ Color4F uint_to_color4(uint32_t input)
 	unsigned char cx, cy, cz, cw;
 	uint_to_uchars(input, cx, cy, cz, cw);
 	return Color4F(
-		(float)cx / 255.0f,
-		(float)cy / 255.0f,
-		(float)cz / 255.0f,
-		(float)cw / 255.0f
+		static_cast<float>(cx) / 255.0f,
+		static_cast<float>(cy) / 255.0f,
+		static_cast<float>(cz) / 255.0f,
+		static_cast<float>(cw) / 255.0f
 	);
 }
 
