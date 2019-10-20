@@ -118,7 +118,7 @@ And here is how we should be populating our gizmo data
 
 Note: Make sure you also have access to the following:
 * Input.mouseX -> horizontal mouse position from 0 to ScreenWidth
-* Input.mouseY -> horizontal mouse position from 0 to ScreenHeight [Might need to flipped]
+* Input.mouseY -> vertical mouse position from 0 to ScreenHeight [Might need to flipped]
 * Camera's ViewProjection Matrix and the inverse of the ViewProjection Matrix
 
 ***
@@ -142,18 +142,10 @@ void uint_to_uchars(
 	uint32_t input,
 	unsigned char& output1, unsigned char& output2, unsigned char& output3, unsigned char& output4)
 {
-	union Data
-	{
-		unsigned int _input;
-		unsigned char _outputs[4];
-	} data;
-	// Input
-	data._input = input;
-	// Output
-	output1 = data._outputs[0];
-	output2 = data._outputs[1];
-	output3 = data._outputs[2];
-	output4 = data._outputs[3];
+	output1 = (input) & 0xFF;
+	output2 = (input >> 8) & 0xFF;
+	output3 = (input >> 16) & 0xFF;
+	output4 = (input >> 24) & 0xFF;
 }
 
 Color4F uint_to_color4(uint32_t input)
@@ -172,8 +164,13 @@ void RenderGizmoIDs()
 {
 	colorIDFBO->bind(); // An FBO for rendering to the colorIDTexture
 	
+	// Clear Depth to zero and Color to black
+	glClearColor(0,0,0,0);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	
 	colorIDShader->enable();
 	colorIDShader->setUniformMatrix4("modelMatrix", gizmo.modelMatrix);
+	colorIDShader->setUniformMatrix4("ViewProjection", Camera.getViewProjection());
 	
 	// X-axis Mesh
 	colorIDShader->setUniform4f("colorID", uint_to_color4(1)); // ID = 1
@@ -190,9 +187,35 @@ void RenderGizmoIDs()
 	colorIDFBO->unbind(); // Unbind the fbo
 }
 ```
+Reference Link:  https://stackoverflow.com/questions/3784263/converting-an-int-into-a-4-byte-char-array-c
 _For all intents and purposes, Color4F is effectively the same as a Vector4._
 
-You will note that I started the ID's at 1 instead of 0. This is because 0 should count as clicking outside of the gizmo. That way we have an easy way to test if the gizmo has been unselected.
+Notice that I started the ID's at 1 instead of 0. This is because 0 should count as clicking outside of the gizmo. That way we have an easy way to test if the gizmo has been unselected.
+
+The shader for outputting the color ID is quite simple:
+
+```glsl
+// Vertex Shader [colorIDShader]
+layout (location = 0) in vec3 m_position;
+
+uniform mat4 ViewProjection;
+uniform mat4 modelMatrix;
+
+void main()
+{
+	gl_Position = ViewProjection * modelMatrix * vec4(m_position,1);
+}
+
+// Fragment Shader [colorIDShader]
+layout (location = 0) out vec4 output1;
+
+uniform vec4 colorID;
+
+void main()
+{
+	output1 = colorID;
+}
+```
 
 Once you have finished rendering all the meshes into a texture. You can figure out which entity the mouse is highlighting by:
 1. Sample the pixel at the mouse location on the ColorID texture.
@@ -202,16 +225,14 @@ Once you have finished rendering all the meshes into a texture. You can figure o
 ```cpp
 uint32_t uchars_to_uint(unsigned char* inputs)
 {
-	union Data
-	{
-		uint32_t _output;
-		unsigned char _inputs[4];
-	} data;
-	// Input
-	for (int i = 0; i < 4; i++)
-		data._inputs[i] = inputs[i];
-	// Output
-	return data._output;
+	uint32_t output;
+
+	output = output << 8 | static_cast<unsigned char>(inputs[3]);
+	output = output << 8 | static_cast<unsigned char>(inputs[2]);
+	output = output << 8 | static_cast<unsigned char>(inputs[1]);
+	output = output << 8 | static_cast<unsigned char>(inputs[0]);
+
+	return output;
 }
 
 uint32_t AcquireID()
@@ -238,6 +259,7 @@ void GizmoUpdate()
 	// etc...
 }
 ```
+Reference Link:  https://stackoverflow.com/questions/26196313/4-chars-to-int-in-c?rq=1
 
 It's also important to have each mesh's origin be the center of the gizmo, this is to guarantee consistency when rotating/scaling the gizmo. This also has the added benefit of allowing you to render all the gizmo parts with the same model matrix.
 
@@ -940,14 +962,84 @@ This can be done quite easily with the same formula onto the rotation radians. A
 
 ***
 
+As an additional optimization, instead of rendering your Gizmo into 2 passes, you can reduce the workload of your GPU by combining both into 1 pass. This requires your FBO to use a multi render target and your fragment shader to output both the visuals and the color ID at the same time.
+
+```glsl
+// Vertex Shader [gizmoShader]
+layout (location = 0) in vec3 m_position;
+
+uniform mat4 ViewProjection;
+uniform mat4 modelMatrix;
+
+void main()
+{
+	gl_Position = ViewProjection * modelMatrix * vec4(m_position,1);
+}
+
+// Fragment Shader [gizmoShader]
+layout (location = 0) out vec4 output_visual;
+layout (location = 1) out vec4 output_colorID;
+
+uniform vec4 myColor;
+uniform vec4 colorID;
+
+void main()
+{
+	output_visual = myColor;
+	output_colorID = colorID;
+}
+```
+
+Rendering Gizmo Code:
+```cpp
+{
+	gizmoFBO->bind(); // An FBO for rendering to the colorIDTexture
+		
+	// Clear Depth to zero and Color to black
+	glClearColor(0,0,0,0);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+		
+	gizmoShader->enable();
+	gizmoShader->setUniformMatrix4("modelMatrix", gizmo.modelMatrix);
+	gizmoShader->setUniformMatrix4("ViewProjection", Camera.getViewProjection());
+	
+	// X-axis Mesh
+	gizmoShader->setUniform4f("colorID", uint_to_color4(1)); // ID = 1
+	gizmoShader->setUniform4f("myColor", vec4(1,0,0,1)); // RED
+	GizmoMesh[0]->Draw();
+	
+	// Y-axis Mesh
+	gizmoShader->setUniform4f("colorID", uint_to_color4(2)); // ID = 2
+	gizmoShader->setUniform4f("myColor", vec4(0,1,0,1)); // GREEN
+	GizmoMesh[1]->Draw();
+	
+	// Z-axis Mesh
+	gizmoShader->setUniform4f("colorID", uint_to_color4(3)); // ID = 3
+	gizmoShader->setUniform4f("myColor", vec4(0,0,1,1)); // BLUE
+	GizmoMesh[2]->Draw();
+	
+	// etc..
+	
+	gizmoShader->disable();
+	
+	gizmoFBO->unbind(); // Unbind the fbo
+}
+```
+
+The only downside with this approach is that you'll need to extract the gizmo from the first render target and combine it into your gbuffer using in an additional pass as opposed to drawing directly to it.
+
+***
+
 And with that, your custom gizmo is complete.
 
-Thank you for reading my guide on creating gizmos for your own cpp engine. I hope that I was able to teach you a thing or two.
+Thank you for reading my guide on creating gizmos for your own cpp engine.
 
 If you want to see a copy of my completed gizmo code in my own engine, You can find it right here.
 https://github.com/incetents/VoxelEngine_V2/blob/master/VoxelEngine_V2/engine/rendering/Gizmo.cpp
 
 Here is a list of all the resources in my article:
+* https://stackoverflow.com/questions/3784263/converting-an-int-into-a-4-byte-char-array-c
+* https://stackoverflow.com/questions/26196313/4-chars-to-int-in-c?rq=1
 * https://stackoverflow.com/questions/7692988/opengl-math-projecting-screen-space-to-world-space-coords
 * https://nelari.us/post/gizmos/
 * https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-plane-and-ray-disk-intersection
