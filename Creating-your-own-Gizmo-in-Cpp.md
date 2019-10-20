@@ -1,5 +1,8 @@
-One of my favorite UI elements of middleware game engines, such as Unity and Unreal, is that their Gizmo system. This system helps create seamless control of an entity's transformation in designer-friendly method.
-I challenged myself to re-create the core components of their gizmos in my own C++ OpenGL graphics engine.
+One of my favorite UI elements of middleware game engines, such as Unity and Unreal, is their Gizmo system. 
+
+This project helps create seamless control of an entity's transformation in a designer-friendly fashion.
+
+I challenged myself to re-create the core components of a gizmo control (will call it just gizmo from now on) with my own C++ OpenGL graphics engine.
 
 <p align="center">
   <img width="720" height="480" src="https://user-images.githubusercontent.com/22376381/66729959-7a4ef280-ee1c-11e9-8d7b-b97a449fc90b.png">
@@ -12,7 +15,7 @@ Note: _I'm going to assume that you have at least a base understanding of how Ve
 
 **Part 0. Setup:**
 
-Before we go ahead and directly start implementing the gizmo, we're gonna want to make sure that we have some information about our entity that we're going to use.
+Before we go ahead and directly start implementing the gizmo, we are going to want to make sure that we have some information about our entity that we are going to use.
 
 1. The world position of the gizmo. _This doesn't have to be the exact position of the entity, just whenever you want it to be displayed._
 
@@ -26,16 +29,16 @@ class Gizmo
 {
 public:
 	// Data
-	Matrix4x4 modelMatrix; 		// Final transform of the gizmo
+	Matrix4x4 modelMatrix; 	// Final transform of the gizmo
 	Vector3 right; 			// its X axis
 	Vector3 up; 			// its Y axis
 	Vector3 forward; 		// its Z axis
-	Vector3 worldPosition; 		// Gizmo's position in world space
+	Vector3 worldPosition; 	// Gizmo's position in world space
 	float size; 			// For scaling the entire gizmo
 };
 ```
 
-Since modifying the transform/model matrix of entities with a gizmo can be somewhat unprecise; It's usually good to store a copy of each entity's transformation data when the user clicks the gizmo. You can also limit the copying to only the bare necessities, e.g. The translation component only needs the world positions.
+Since modifying the transform/model matrix of entities with a gizmo can be somewhat unprecise; It's usually good to store a copy of each entity's transformation data when a user selects the gizmo. You can also limit the copying to the bare minimum, e.g. the translation component only needs the world positions.
 This is also useful for giving a convenient way of cancelling the gizmo and returning all entities back to their original transformation state.
 
 ```cpp
@@ -61,6 +64,7 @@ enum class PivotMode
 	LOCAL,
 	WORLD
 };
+
 class Gizmo
 {
 public:
@@ -75,7 +79,7 @@ public:
 };
 ```
 
-Since you may want to allow users to select more than one entity, you may want to force the gizmo into the World Pivot when more than one entity is selected. This is because the gizmo can only copy the rotation matrix of one entity at a time.
+Since you may want to allow users to select more than one entity, you may want to force the gizmo into the world pivot when more than one entity is selected. This is because the gizmo can only copy the rotation matrix of one entity at a time.
 Alternatively, you can just use the rotation matrix of the first or last selected entity instead.
 
 As a final note, you'll probably want to have the gizmo's position be one of two options.
@@ -112,7 +116,7 @@ And here is how we should be populating our gizmo data
 }
 ```
 
-Note: Make sure you also have access to this following data.
+Note: Make sure you also have access to the following:
 * Input.mouseX -> horizontal mouse position from 0 to ScreenWidth
 * Input.mouseY -> horizontal mouse position from 0 to ScreenHeight [Might need to flipped]
 * Camera's ViewProjection Matrix and the inverse of the ViewProjection Matrix
@@ -121,7 +125,7 @@ Note: Make sure you also have access to this following data.
 
 **Part 1. Appearance:**
 
-During the rendering of the gizmo, you'll want to split it into 2 draw passes. The first pass is to display it normally to your screen, and the second pass will render their color ID into its own texture.
+During the rendering of the gizmo, you'll want to split it into 2 draw passes. The first pass is to display it normally to your screen, and the second pass will render its color ID into its own texture.
 
 <p align="center">
   <img width="720" height="480" src="https://user-images.githubusercontent.com/22376381/66729992-bd10ca80-ee1c-11e9-9d6c-3ef514176e4f.png">
@@ -131,7 +135,7 @@ During the rendering of the gizmo, you'll want to split it into 2 draw passes. T
 Notice: colors exaggerated for visual effect
 </i></p>
 
-You can generate a color ID quite easily by converting an unsigned integer into four unsigned characters, and then dividing each character by 255. Make sure each part of the gizmo that is selectable has its own seperate mesh so that you can assign each one a unique color ID.
+You can generate a color ID quite easily, by converting an unsigned integer into four unsigned characters, and then dividing each character by 255. Make sure each part of the gizmo that is selectable has its own seperate mesh so that you can assign each one a unique color ID.
 
 ```cpp
 void uint_to_uchars(
@@ -188,7 +192,7 @@ void RenderGizmoIDs()
 ```
 _For all intents and purposes, Color4F is effectively the same as a Vector4._
 
-You'll note I started the ID's at 1 instead of 0. This is because 0 should count as clicking outside of the gizmo. That way we have an easy way to test if the gizmo has been unselected.
+You will note that I started the ID's at 1 instead of 0. This is because 0 should count as clicking outside of the gizmo. That way we have an easy way to test if the gizmo has been unselected.
 
 Once you have finished rendering all the meshes into a texture. You can figure out which entity the mouse is highlighting by:
 1. Sample the pixel at the mouse location on the ColorID texture.
@@ -260,10 +264,10 @@ void RenderGizmo()
   <img width="720" height="480" src="https://user-images.githubusercontent.com/22376381/66730083-563fe100-ee1d-11e9-98ba-2d88e3316b19.gif">
 </p>
 
-To create the illusion of the user dragging the gizmo, you'll want to move all selected entities in the same direction that axis is aiming.
-A naive solution I attempted was to convert the axis into screenspace and approximate the movement from there. While you could do something like that, the lack of accuracy might make the gizmo and mouse movement unalign, which is not what we want.
+To create the illusion of a user dragging the gizmo, you will want to move all selected entities in the same direction that axis is aiming.
+A naive solution, I attempted, was to convert the axis into screenspace and approximate the movement from there. While you could do something like that, the lack of accuracy might make the gizmo and mouse movement unalign, which is not what we want.
 
-A much better solution is to cast a ray from the mouse into world space and then look at how that ray compares to the selected gizmos axis. Using this method with some math formulas, we can accurately find out the exact position in world space that the user has selected.
+A much better solution is to cast a ray from the mouse into world space and then look at how that ray compares to the selected gizmo's axis. Using this method with some math formulas, we can accurately find out the exact position in world space that the user has selected.
 
 <p align="center">
   <img width="720" height="480" src="https://user-images.githubusercontent.com/22376381/66730116-81c2cb80-ee1d-11e9-9a3b-a5275c3a191e.png">
@@ -357,7 +361,7 @@ Reference Link: https://nelari.us/post/gizmos/
 
 The closest distance between the two rays isn't really important unless you are trying to grab a rendered line. In our case, we're rendering triangle meshes for our selection with the colorID, so we don't have to worry about that.
 
-The value we really want is the Ray's distance [t value] from the intersection. This will tell us how far the rays travelled before reaching the point where both lines intersected or are at their closest. We can use this t value in conjunction with our gizmo position and Axis direction to figure out where the hit point is.
+The value we really want is the ray's distance [t value] from the intersection. This will tell us how far the rays have travelled before reaching the point where both lines intersected or are at their closest. We can use this t value in conjunction with our gizmo position and Axis direction to figure out where the hit point is.
 
 ```cpp
 {
@@ -396,7 +400,7 @@ float dragStart;
 }
 ```
 
-And with that, you are done the translation axis segment.
+And with that, you are done with the translation axis segment.
 
 As an additional note, if you're wondering why I'm using the term WorldPosition instead of Position, this is because I'm accounting for Parent/Child hierarchies that can affect the position of a given entity. If an entity has no parent, it can simply set its position normally. If it does have a parent, you have to offset the new position by the inverse of its parents model matrix to get the correct value.
 
@@ -430,7 +434,7 @@ The plane part of the translation component will move our entities along an abst
 A naive approach would be to simply apply two directions at the same time based on the previous axis movement we created and call it a day.
 However, this method of approximation gives us wildly strange results that are not accurate to the mouse movement. It's very important that the gizmo behaves in a way where the user feels like they can accurately control the gizmo.
 
-The better solution is to use ray to plane intersection. If we treat the component plane as infinitely long, we can pinpoint where the mouse will hit this plane. Then based on the change in mouse position we can figure out the change in world position. A good way to think about this is as if we were sliding the entities across the infinitely long plane.
+The better solution is to use ray-to-plane intersection. If we treat the component plane as infinitely long, we can pinpoint where the mouse will hit this plane. Then based on the change in mouse position we can figure out the change in world position. A good way to think about this is as if we were sliding the entities across the infinitely long plane.
 
 <p align="center">
   <img width="720" height="480" src="https://user-images.githubusercontent.com/22376381/66776605-c473ba80-ee94-11e9-89d6-0f3ef2ab0ee4.png">
@@ -631,7 +635,7 @@ However, there's an important gotcha right here. Since the starting drag amount 
 }
 ```
 
-Currently since the gizmo's axis are always one unit away from its center, the distance you drag from one of its edges to its center will always be one unit long. However, if your entire gizmo gets scaled for whatever reason, this distance will no longer be accurate. This can be easily fixed by dividing the drag amount by its custom size.
+Currently since the gizmo's axis is always one unit away from its center, the distance you drag from one of its edges to its center will always be one unit long. However, if your entire gizmo gets scaled for whatever reason, this distance will no longer be accurate. This can be easily fixed by dividing the drag amount by its custom size.
 
 ```cpp
 // [...]
@@ -863,7 +867,7 @@ We also don't have to worry about the gizmo moving around thanks to the gizmo po
   <img width="720" height="480" src="https://user-images.githubusercontent.com/22376381/66781134-88deed80-eea0-11e9-8f5e-f158373d4d70.gif">
 </p>
 <p align="center"><i>
-Notice: I swear to god I didn't just lower the framerate of the gif, the snapping is really working
+Notice: I swear, I didn't just lower the framerate of the gif, the snapping is really working
 </i></p>
 
 
@@ -876,7 +880,7 @@ Adding a basic level of snapping is quite easy, we only need to apply the follow
 result = round(result / snapAmount) * snapAmount
 ```
 
-And for our code, we only need to apply this to drag amount to create affect the resulting direction.
+And for our code, we only need to apply this to drag amount to affect the resulting direction.
 
 ```cpp
 // On Update
@@ -938,7 +942,7 @@ This can be done quite easily with the same formula onto the rotation radians. A
 
 And with that, your custom gizmo is complete.
 
-Thank you for reading my guide on creating gizmos for your own cpp engine. I hope that I was able to teach you a thing or two from.
+Thank you for reading my guide on creating gizmos for your own cpp engine. I hope that I was able to teach you a thing or two.
 
 If you want to see a copy of my completed gizmo code in my own engine, You can find it right here.
 https://github.com/incetents/VoxelEngine_V2/blob/master/VoxelEngine_V2/engine/rendering/Gizmo.cpp
